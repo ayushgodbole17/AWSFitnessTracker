@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+/* Gym floor: rubber slate, chalk, and bumper-plate colours. Plate colours only
+   ever mean a muscle group; buttons are chalk. */
+@theme {
+  --font-sans: "Archivo Variable", "Archivo", system-ui, sans-serif;
+  --color-floor: #1d232b;
+  --color-mat: #272f39;
+  --color-raised: #343e4a;
+  --color-edge: #47535f;
+  --color-chalk: #f0f1ec;
+  --color-dust: #b0bac4;
+  --color-good: #6fd3a0;
+  --color-bad: #ff9a95;
+  --color-chest: #e5484d;
+  --color-back: #3b82f6;
+  --color-legs: #c98f0a;
+  --color-shoulders: #2f9e6e;
+  --color-arms: #a872e0;
+  --color-abs: #0e9fb5;
+  --color-cardio: #d9679f;
+}
+
+@layer base {
+  html {
+    background: var(--color-floor);
+    color: var(--color-chalk);
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    min-height: 100dvh;
+    line-height: 1.45;
+  }
+  button:not(:disabled),
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-chalk);
+    outline-offset: 2px;
+  }
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input::-webkit-inner-spin-button,
+  input::-webkit-outer-spin-button {
+    appearance: none;
+  }
+  dialog::backdrop {
+    background: rgb(12 15 19 / 0.7);
+  }
+}
+
+/* Lettering cast into a plate: wide and heavy. */
+@utility plate-type {
+  font-stretch: 125%;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+@utility field {
+  width: 100%;
+  min-height: 3rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--color-edge);
+  background: var(--color-floor);
+  padding-inline: 0.875rem;
+  font-size: 1rem;
+  &::placeholder {
+    color: var(--color-dust);
+    opacity: 0.75;
+  }
+}
+
+@keyframes load-plate {
+  from {
+    transform: translateX(4rem);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .plate {
+    animation: load-plate 320ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  button {
+    transition:
+      background-color 120ms,
+      transform 80ms;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}

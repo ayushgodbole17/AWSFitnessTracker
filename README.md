@@ -1,4 +1,4 @@
-# GD Fitness Tracker
+# G Fitness
 
 A full-stack fitness tracking web application built with React and a serverless AWS backend. The project was built to explore and integrate multiple AWS services into a production-style application.
 
@@ -12,10 +12,12 @@ Live at: [CloudFront distribution]
 - User registration with email verification via AWS Cognito
 - Secure sign-in and sign-out with access token storage
 - Password validation enforcing strength requirements
+- Password reset by emailed code
 
 **Workout Logging**
 - Create, edit, and delete workouts
 - Log exercises by muscle group with sets, reps, weight, and weight type
+- Log holds and cardio by time and distance
 - Support for assisted machine exercises (weight stored as negative to distinguish from loaded exercises)
 - In-progress workout state persisted to localStorage so data is not lost on page refresh
 
@@ -25,15 +27,15 @@ Live at: [CloudFront distribution]
 - Inline edit and delete actions
 
 **Analytics**
-- Per-exercise progression charts using Chart.js (dual-axis: total volume and max weight over time)
+- Per-exercise progression charts for heaviest weight and total volume over time
 - Percentage change metrics comparing latest session to the previous session and to the first recorded session
 - Handles assisted-to-weighted transitions in progression calculations
-- AI-powered workout summary via the Analyze with AI button
+- Counts body weight on pull-ups, dips and push-ups, so assisted, bodyweight and weighted sets share one chart
+- Body weight log and chart
+- Training calendar with weekly streaks
 
-**AI Chatbot**
-- Fixed chat widget accessible from any tab
-- Sends workout history alongside each message for context-aware responses
-- Fitness topic filtering on the backend
+**Group leaderboard**
+- Private groups joined by invite code, scored each week on days trained and personal records
 
 ---
 
@@ -47,12 +49,11 @@ Browser (React SPA)
     |-- API calls ----> AWS API Gateway --> AWS Lambda (Node.js)
                                                 |
                                                 |-- Workouts --> AWS DynamoDB
-                                                |-- Chatbot  --> OpenAI GPT-3.5
 ```
 
 **Frontend** is built with React, bundled, and deployed to an S3 bucket served through a CloudFront distribution.
 
-**Backend** is fully serverless. Each route (save, update, delete, get workouts, chatbot) is an independent Lambda function behind API Gateway.
+**Backend** is fully serverless: one Lambda function (`backend/index.mjs`) behind API Gateway. The gateway checks the Cognito login on every route, and the function only ever touches the signed-in user's data.
 
 **Monitoring** is handled through CloudWatch logs attached to each Lambda.
 
@@ -62,7 +63,7 @@ Browser (React SPA)
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, Chart.js, Axios |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, TanStack Query |
 | Auth | AWS Cognito |
 | API | AWS API Gateway |
 | Compute | AWS Lambda (Node.js) |
@@ -70,7 +71,18 @@ Browser (React SPA)
 | Storage | AWS S3 |
 | CDN / Hosting | AWS CloudFront |
 | Monitoring | AWS CloudWatch |
-| AI | OpenAI GPT-3.5 API |
+
+---
+
+## Running it
+
+```
+cp .env.example .env   # fill in the API address and Cognito client ID
+npm install
+npm run dev
+```
+
+`npm run build` type-checks and writes the site to `build/`.
 
 ---
 
