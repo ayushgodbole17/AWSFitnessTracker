@@ -1,5 +1,6 @@
 import { BODYWEIGHT, kindOf, type Kind } from "../data/exercises";
 import { daysAgo } from "./format";
+import { oneRepMax } from "./insights";
 import type { Workout } from "./types";
 
 // Weights are signed: negative = assisted, and less negative = stronger, so
@@ -27,6 +28,8 @@ export interface ExerciseStats {
   latest: Session;
   weightTrend: number | null;
   volumeTrend: number | null;
+  /** Estimated from the best set, in kg. */
+  oneRepMax: number | null;
 }
 
 export interface GroupStats {
@@ -69,7 +72,7 @@ export const bodyWeightOn = (weights: { date: string; kg: number }[], date: stri
 export const analyze = (workouts: Workout[], weights: { date: string; kg: number }[] = []): Map<string, GroupStats> => {
   const groups = new Map<
     string,
-    { sessions: GroupStats["sessions"]; exercises: Map<string, { weightType: string; sessions: Session[] }> }
+    { sessions: GroupStats["sessions"]; exercises: Map<string, { weightType: string; sessions: Session[]; oneRepMax: number | null }> }
   >();
 
   const oldestFirst = workouts
@@ -100,8 +103,10 @@ export const analyze = (workouts: Workout[], weights: { date: string; kg: number
       gs.volume += volume;
 
       let record = group.exercises.get(ex.exercise);
-      if (!record) group.exercises.set(ex.exercise, (record = { weightType: ex.weightType, sessions: [] }));
+      if (!record) group.exercises.set(ex.exercise, (record = { weightType: ex.weightType, sessions: [], oneRepMax: null }));
       record.weightType = ex.weightType;
+      const estimate = oneRepMax(ex);
+      if (estimate !== null) record.oneRepMax = Math.max(record.oneRepMax ?? 0, estimate);
 
       const key = `${ex.muscleGroup}\n${ex.exercise}`;
       let es = exerciseSession.get(key);
@@ -120,7 +125,7 @@ export const analyze = (workouts: Workout[], weights: { date: string; kg: number
 
   const result = new Map<string, GroupStats>();
   for (const [name, group] of groups) {
-    const exercises = [...group.exercises].map(([exercise, { weightType, sessions }]) => {
+    const exercises = [...group.exercises].map(([exercise, { weightType, sessions, oneRepMax }]) => {
       const kind = kindOf(exercise, name);
       const score = (s: Session) => (kind === "lift" ? s.maxWeight : s.seconds);
       return {
@@ -132,6 +137,7 @@ export const analyze = (workouts: Workout[], weights: { date: string; kg: number
         latest: sessions.at(-1)!,
         weightTrend: trendOf(sessions.map((s) => s.maxLoad ?? score(s))),
         volumeTrend: trendOf(sessions.map((s) => s.volume)),
+        oneRepMax,
       };
     });
     const volumeOf = (e: ExerciseStats) => e.sessions.reduce((sum, s) => sum + s.volume, 0);

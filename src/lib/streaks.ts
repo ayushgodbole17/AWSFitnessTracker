@@ -1,13 +1,13 @@
 import { parseDay, toISO, todayISO } from "./format";
 
 /** Monday of that day's week. */
-const mondayOf = (iso: string) => {
+export const mondayOf = (iso: string) => {
   const d = parseDay(iso);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return toISO(d);
 };
 
-const shiftWeek = (monday: string, by: number) => {
+export const shiftWeek = (monday: string, by: number) => {
   const d = parseDay(monday);
   d.setDate(d.getDate() + by * 7);
   return toISO(d);

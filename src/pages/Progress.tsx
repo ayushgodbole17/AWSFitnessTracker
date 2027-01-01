@@ -1,12 +1,13 @@
 import { ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BodyWeight } from "../components/BodyWeight";
+import { Insights } from "../components/Insights";
 import { LineChart } from "../components/LineChart";
-import { GroupDot, Trend } from "../components/ui";
+import { Button, Choice, GroupDot, Trend } from "../components/ui";
 import { WorkoutsGate } from "../components/WorkoutsGate";
 import { BODYWEIGHT, MUSCLE_GROUPS } from "../data/exercises";
 import { analyze, topLine, type ExerciseStats, type GroupStats, type Session } from "../lib/analytics";
-import { formatDay, formatDuration, formatKm, formatSeconds, formatVolume, formatWeight, plural, relativeDay } from "../lib/format";
+import { formatDay, formatDuration, formatKm, formatSeconds, formatVolume, formatWeight, parseDay, plural, relativeDay, toISO, todayISO } from "../lib/format";
 import { groupColor } from "../lib/groups";
 import type { Workout } from "../lib/types";
 import { useWeights } from "../lib/useWeights";
@@ -20,7 +21,13 @@ const Figure = ({ value, label }: { value: string | number; label: string }) => 
   </div>
 );
 
-const Exercise = ({ stats, color }: { stats: ExerciseStats; color: string }) => {
+interface Context {
+  /** False when only part of the history is showing, so a best may not be the best ever. */
+  allTime: boolean;
+  onAddWeight: () => void;
+}
+
+const Exercise = ({ stats, color, allTime, onAddWeight }: { stats: ExerciseStats; color: string } & Context) => {
   const [open, setOpen] = useState(false);
   const { sessions, best, latest, weightType, kind } = stats;
   const weight = (v: number) => formatWeight(v, weightType);
@@ -49,14 +56,19 @@ const Exercise = ({ stats, color }: { stats: ExerciseStats; color: string }) => 
       {open && (
         <div className="space-y-6 rounded-2xl bg-mat p-4 mb-4">
           <p>
-            {kind === "cardio" ? "Longest" : "Personal best"}: <strong>{main(best)}</strong>{" "}
+            {kind === "cardio" ? "Longest" : allTime ? "Personal best" : "Best in this period"}: <strong>{main(best)}</strong>{" "}
             <span className="text-dust">on {formatDay(best.date)}</span>
+            {stats.oneRepMax !== null && (
+              <span className="block text-dust">
+                Estimated one-rep max: about <strong className="text-chalk">{Math.round(stats.oneRepMax)} kg</strong>
+              </span>
+            )}
           </p>
           {lift && !withBody && stats.name in BODYWEIGHT && (
             <p className="text-sm text-dust">
-              <a href="#body-weight" className="font-semibold text-chalk underline">
+              <button type="button" onClick={onAddWeight} className="min-h-11 font-semibold text-chalk underline">
                 Add your body weight
-              </a>{" "}
+              </button>{" "}
               to count it in these charts.
             </p>
           )}
@@ -128,7 +140,7 @@ const Exercise = ({ stats, color }: { stats: ExerciseStats; color: string }) => 
   );
 };
 
-const Group = ({ stats }: { stats: GroupStats }) => {
+const Group = ({ stats, ...context }: { stats: GroupStats } & Context) => {
   const cardio = stats.name === "Cardio";
   const amount = cardio ? formatMinutes : formatVolume;
   const word = cardio ? "time" : "volume";
@@ -160,7 +172,7 @@ const Group = ({ stats }: { stats: GroupStats }) => {
     </div>
     <ul>
       {stats.exercises.map((ex) => (
-        <Exercise key={ex.name} stats={ex} color={groupColor(stats.name)} />
+        <Exercise key={ex.name} stats={ex} color={groupColor(stats.name)} {...context} />
       ))}
     </ul>
   </div>
@@ -168,13 +180,7 @@ const Group = ({ stats }: { stats: GroupStats }) => {
 };
 
 const Overview = ({ workouts }: { workouts: Workout[] }) => {
-  const { data: weights } = useWeights();
-  const groups = useMemo(() => analyze(workouts, weights), [workouts, weights]);
   const top = useMemo(() => topLine(workouts), [workouts]);
-  const names = [...new Set<string>([...MUSCLE_GROUPS, ...groups.keys()])];
-  const [selected, setSelected] = useState<string | null>(null);
-  const active = (selected && groups.get(selected)) || groups.get(names.find((n) => groups.has(n)) ?? "");
-
   return (
     <>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
@@ -183,8 +189,48 @@ const Overview = ({ workouts }: { workouts: Workout[] }) => {
         <Figure value={top.last7Days} label="in the last 7 days" />
         {top.avgSeconds && <Figure value={formatDuration(top.avgSeconds)} label="average workout" />}
       </dl>
+      <Insights workouts={workouts} />
+      <BodyWeight />
+    </>
+  );
+};
 
-      <div role="group" aria-label="Muscle group" className="mt-8 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
+type Range = "3" | "12" | "all";
+
+const startOf = (range: Range) => {
+  if (range === "all") return "";
+  const d = parseDay(todayISO());
+  d.setMonth(d.getMonth() - Number(range));
+  return toISO(d);
+};
+
+const Exercises = ({ workouts, onAddWeight }: { workouts: Workout[]; onAddWeight: () => void }) => {
+  const { data: weights } = useWeights();
+  const [range, setRange] = useState<Range>("all");
+  const [selected, setSelected] = useState<string | null>(null);
+  const groups = useMemo(() => {
+    const since = startOf(range);
+    return analyze(since ? workouts.filter((w) => w.workoutDate >= since) : workouts, weights);
+  }, [workouts, weights, range]);
+  const names = [...new Set<string>([...MUSCLE_GROUPS, ...groups.keys()])];
+  const active = (selected && groups.get(selected)) || groups.get(names.find((n) => groups.has(n)) ?? "");
+
+  return (
+    <>
+      <div className="sm:max-w-sm">
+        <Choice<Range>
+          label="Show"
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: "3", label: "3 months" },
+            { value: "12", label: "1 year" },
+            { value: "all", label: "Everything" },
+          ]}
+        />
+      </div>
+
+      <div role="group" aria-label="Muscle group" className="mt-4 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
         {names.map((name) => (
           <button
             key={name}
@@ -202,15 +248,51 @@ const Overview = ({ workouts }: { workouts: Workout[] }) => {
         ))}
       </div>
 
-      {active && <Group key={active.name} stats={active} />}
-      <BodyWeight />
+      {active ? (
+        <Group key={active.name} stats={active} allTime={range === "all"} onAddWeight={onAddWeight} />
+      ) : (
+        <div className="py-10">
+          <p className="text-dust">No workouts in this period.</p>
+          <Button className="mt-4" onClick={() => setRange("all")}>
+            Show everything
+          </Button>
+        </div>
+      )}
+    </>
+  );
+};
+
+const Views = ({ workouts }: { workouts: Workout[] }) => {
+  const [view, setView] = useState<"overview" | "exercises">("overview");
+  const addWeight = () => {
+    setView("overview");
+    requestAnimationFrame(() => document.getElementById("body-weight")?.scrollIntoView());
+  };
+  return (
+    <>
+      <div className="mb-8 sm:max-w-sm">
+        <Choice
+          label="View"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "overview", label: "Overview" },
+            { value: "exercises", label: "Exercises" },
+          ]}
+        />
+      </div>
+      {view === "overview" ? (
+        <Overview workouts={workouts} />
+      ) : (
+        <Exercises workouts={workouts} onAddWeight={addWeight} />
+      )}
     </>
   );
 };
 
 export const Progress = () => (
   <>
-    <h1 className="plate-type mb-6 text-3xl md:text-4xl">Progress</h1>
-    <WorkoutsGate>{(workouts) => <Overview workouts={workouts} />}</WorkoutsGate>
+    <h1 className="plate-type mb-4 text-3xl md:text-4xl">Progress</h1>
+    <WorkoutsGate>{(workouts) => <Views workouts={workouts} />}</WorkoutsGate>
   </>
 );
