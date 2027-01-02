@@ -134,6 +134,16 @@ export const saveWeight = (entry: BodyWeight) => request("/bodyWeight", { method
 
 export const deleteWeight = (date: string) => request("/bodyWeight", { method: "DELETE", query: { date } });
 
+// --- height --------------------------------------------------------------------
+
+export interface Profile {
+  heightCm: number | null;
+}
+
+export const getProfile = async (): Promise<Profile> => ({ heightCm: num((await request("/profile"))?.heightCm) || null });
+
+export const saveProfile = (profile: { heightCm: number }) => request("/profile", { method: "POST", body: profile });
+
 // --- group leaderboard ---------------------------------------------------------
 
 export interface Group {

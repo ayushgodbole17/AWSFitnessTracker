@@ -88,7 +88,7 @@ export const toExercise = (d: DraftExercise): Exercise => {
     sets: kind === "cardio" ? 1 : Number(d.sets),
     reps: kind === "lift" ? Number(d.reps) : 0,
     weight: isAssistance && weight ? -weight : weight,
-    weightType: d.weightType,
+    weightType: weight ? d.weightType : "kg",
     isAssistance,
     ...(kind === "lift" ? {} : { seconds: Math.round(kind === "cardio" ? time * 60 : time) }),
     ...(kind === "cardio" && Number(d.distance) > 0 ? { distanceKm: Number(d.distance) } : {}),

@@ -2,6 +2,8 @@ import { Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatDay, todayISO } from "../lib/format";
 import { useWeightChanges, useWeights } from "../lib/useWeights";
+import { useProfile } from "../lib/useProfile";
+import { BodyDetailsDialog } from "./BodyDetails";
 import { LineChart } from "./LineChart";
 import { Button, Field } from "./ui";
 
@@ -10,6 +12,10 @@ const kg = (value: number) => `${Math.round(value * 10) / 10} kg`;
 export const BodyWeight = () => {
   const { data: weights = [], error } = useWeights();
   const { save, remove } = useWeightChanges();
+  const { data: profile } = useProfile();
+  const [editingHeight, setEditingHeight] = useState(false);
+  const height = profile?.heightCm ?? null;
+  const latest = weights.at(-1);
   const [value, setValue] = useState("");
   const [date, setDate] = useState(todayISO());
 
@@ -22,6 +28,23 @@ export const BodyWeight = () => {
     <section id="body-weight" className="mt-12 border-t border-raised pt-8">
       <h2 className="text-xl font-bold">Body weight</h2>
       <p className="text-dust">Used to work out what you really lift on pull-ups, dips and push-ups. Only you can see it.</p>
+      {profile && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4">
+          <p>
+            {height ? <>Height <strong>{height} cm</strong></> : "No height added yet"}
+            {height && latest && (
+              <span className="text-dust">
+                , BMI <strong className="text-chalk">{(latest.kg / (height / 100) ** 2).toFixed(1)}</strong>. A rough guide:
+                it can't tell muscle from fat.
+              </span>
+            )}
+          </p>
+          <Button variant="ghost" className="-ml-4" onClick={() => setEditingHeight(true)}>
+            {height ? "Change height" : "Add height"}
+          </Button>
+        </div>
+      )}
+      {editingHeight && <BodyDetailsDialog heightCm={height} onClose={() => setEditingHeight(false)} />}
       <div className="mt-4 grid gap-8 md:grid-cols-2 md:items-start">
         <form onSubmit={submit} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">

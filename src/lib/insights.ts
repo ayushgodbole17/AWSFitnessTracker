@@ -2,6 +2,7 @@ import { BODYWEIGHT, kindOf, MUSCLE_GROUPS } from "../data/exercises";
 import { parseDay, todayISO } from "./format";
 import { mondayOf, shiftWeek } from "./streaks";
 import type { Exercise, Workout } from "./types";
+import { isUnitless, toKg } from "./units";
 
 const DAY_MS = 86_400_000;
 const USUAL_WEEKS = 4;
@@ -33,8 +34,10 @@ export const setsThisWeek = (workouts: Workout[]): MuscleWeek[] => {
 };
 
 /** More weight wins; at the same weight, more reps (or a longer hold). The group leaderboard scores it the same way. */
-const beats = (a: Exercise, b: Exercise) =>
-  a.weight > b.weight || (a.weight === b.weight && (a.seconds ?? a.reps) > (b.seconds ?? b.reps));
+const beats = (a: Exercise, b: Exercise) => {
+  const [x, y] = [toKg(a.weight, a.weightType), toKg(b.weight, b.weightType)];
+  return x > y || (x === y && (a.seconds ?? a.reps) > (b.seconds ?? b.reps));
+};
 
 export interface PersonalRecord {
   date: string;
@@ -54,7 +57,7 @@ export const recordsAndStuck = (workouts: Workout[]) => {
     if (!w.workoutDate) continue;
     for (const ex of w.exercises) {
       if (kindOf(ex.exercise, ex.muscleGroup) === "cardio") continue;
-      const key = `${ex.exercise}|${ex.weightType}`;
+      const key = `${ex.exercise}|${isUnitless(ex)}`;
       let byDay = days.get(key);
       if (!byDay) days.set(key, (byDay = new Map()));
       const best = byDay.get(w.workoutDate);
@@ -85,10 +88,10 @@ export const recordsAndStuck = (workouts: Workout[]) => {
   };
 };
 
-/** Epley's formula. Only worth quoting for sets of 12 or fewer with a real weight in kg. */
+/** Epley's formula, in kg. Only worth quoting for sets of 12 or fewer with a real weight. */
 export const oneRepMax = (ex: Exercise) =>
-  ex.weight > 0 && ex.weightType === "kg" && ex.reps >= 1 && ex.reps <= 12 && !ex.seconds && !(ex.exercise in BODYWEIGHT)
+  ex.weight > 0 && !isUnitless(ex) && ex.reps >= 1 && ex.reps <= 12 && !ex.seconds && !(ex.exercise in BODYWEIGHT)
     ? ex.reps === 1
-      ? ex.weight
-      : ex.weight * (1 + ex.reps / 30)
+      ? toKg(ex.weight, ex.weightType)
+      : toKg(ex.weight, ex.weightType) * (1 + ex.reps / 30)
     : null;

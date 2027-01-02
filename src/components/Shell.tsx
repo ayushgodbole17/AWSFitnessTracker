@@ -4,6 +4,7 @@ import { NavLink, Outlet, useLocation } from "react-router";
 import { signOut } from "../lib/auth";
 import { stopRest, useNow, useRest } from "../lib/clock";
 import { formatClock } from "../lib/format";
+import { FirstTimeDetails } from "./BodyDetails";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Button } from "./ui";
 
@@ -83,6 +84,7 @@ export const Shell = () => {
         </ErrorBoundary>
       </main>
       <RestBar />
+      <FirstTimeDetails />
     </>
   );
 };

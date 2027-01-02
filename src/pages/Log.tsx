@@ -276,24 +276,25 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
                       ? "Assistance weight"
                       : "Weight"
               }
-              step={2.5}
+              step={current.weightType === "lb" ? 5 : 2.5}
               value={current.weight}
               onChange={(weight) => setCurrent({ weight })}
             />
           )}
 
-          {kind === "lift" && !current.unweighted && (
-          <div className="grid gap-3 min-[350px]:grid-cols-2">
+          {kind !== "cardio" && !current.unweighted && (
+          <div className="grid gap-3 sm:grid-cols-2">
             <Choice
-              label="Measured in"
+              label="Unit on the weight or machine"
               value={current.weightType}
               onChange={(weightType) => setCurrent({ weightType })}
               options={[
                 { value: "kg", label: "kg" },
-                { value: "machine", label: "Machine" },
+                { value: "lb", label: "lb" },
+                { value: "machine", label: "No unit" },
               ]}
             />
-            {!usesBodyweight && (
+            {kind === "lift" && !usesBodyweight && (
               <Choice
                 label="Lift"
                 value={current.isAssistance}
@@ -474,6 +475,7 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
               exercise,
               unweighted: bodyweight && !last?.weight,
               isAssistance: bodyweight && !!last && last.weight < 0,
+              weightType: last?.weight ? last.weightType : "kg",
             });
             setPicking(false);
           }}

@@ -10,6 +10,7 @@ import { analyze, topLine, type ExerciseStats, type GroupStats, type Session } f
 import { formatDay, formatDuration, formatKm, formatSeconds, formatVolume, formatWeight, parseDay, plural, relativeDay, toISO, todayISO } from "../lib/format";
 import { groupColor } from "../lib/groups";
 import type { Workout } from "../lib/types";
+import { fromKg } from "../lib/units";
 import { useWeights } from "../lib/useWeights";
 
 const formatMinutes = (minutes: number) => `${Math.round(minutes)} min`;
@@ -30,7 +31,7 @@ interface Context {
 const Exercise = ({ stats, color, allTime, onAddWeight }: { stats: ExerciseStats; color: string } & Context) => {
   const [open, setOpen] = useState(false);
   const { sessions, best, latest, weightType, kind } = stats;
-  const weight = (v: number) => formatWeight(v, weightType);
+  const weight = (v: number) => formatWeight(fromKg(v, weightType), weightType);
   const lift = kind === "lift";
   const main = (s: Session) => (lift ? weight(s.maxWeight) : formatSeconds(s.seconds));
   const withBody = sessions.every((s) => s.maxLoad !== null);
@@ -45,7 +46,10 @@ const Exercise = ({ stats, color, allTime, onAddWeight }: { stats: ExerciseStats
       >
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{stats.name}</span>
-          <span className="text-sm text-dust">{relativeDay(latest.date)}</span>
+          <span className="text-sm text-dust">
+            {relativeDay(latest.date)}
+            {stats.unitless && ", no unit"}
+          </span>
         </span>
         <span className="text-right">
           <span className="block font-semibold">{main(latest)}</span>
@@ -60,11 +64,11 @@ const Exercise = ({ stats, color, allTime, onAddWeight }: { stats: ExerciseStats
             <span className="text-dust">on {formatDay(best.date)}</span>
             {stats.oneRepMax !== null && (
               <span className="block text-dust">
-                Estimated one-rep max: about <strong className="text-chalk">{Math.round(stats.oneRepMax)} kg</strong>
+                Estimated one-rep max: about <strong className="text-chalk">{Math.round(fromKg(stats.oneRepMax, weightType))} {weightType}</strong>
               </span>
             )}
           </p>
-          {lift && !withBody && stats.name in BODYWEIGHT && (
+          {lift && !withBody && !stats.unitless && stats.name in BODYWEIGHT && (
             <p className="text-sm text-dust">
               <button type="button" onClick={onAddWeight} className="min-h-11 font-semibold text-chalk underline">
                 Add your body weight
@@ -97,12 +101,14 @@ const Exercise = ({ stats, color, allTime, onAddWeight }: { stats: ExerciseStats
                 format={withBody ? (v) => `${Math.round(v * 10) / 10} kg` : weight}
                 points={sessions.map((s) => ({ date: s.date, value: withBody ? s.maxLoad! : s.maxWeight }))}
               />
-              <LineChart
-                title="Volume (sets × reps × weight)"
-                color={color}
-                format={formatVolume}
-                points={sessions.map((s) => ({ date: s.date, value: s.volume }))}
-              />
+              {sessions.some((s) => s.volume > 0) && (
+                <LineChart
+                  title={stats.unitless ? "Volume (sets × reps × number)" : "Volume in kg (sets × reps × weight)"}
+                  color={color}
+                  format={formatVolume}
+                  points={sessions.map((s) => ({ date: s.date, value: s.volume }))}
+                />
+              )}
             </>
           ) : (
             <p className="text-dust">Log this once more to see a chart.</p>
@@ -142,22 +148,22 @@ const Exercise = ({ stats, color, allTime, onAddWeight }: { stats: ExerciseStats
 
 const Group = ({ stats, ...context }: { stats: GroupStats } & Context) => {
   const cardio = stats.name === "Cardio";
-  const amount = cardio ? formatMinutes : formatVolume;
-  const word = cardio ? "time" : "volume";
+  const amount = cardio ? formatMinutes : (sets: number) => String(Math.round(sets));
+  const word = cardio ? "time" : "sets";
   return (
   <div className="mt-6 grid gap-8 md:grid-cols-2 md:items-start">
     <div className="space-y-6">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
         <Figure value={stats.sessions.length} label={stats.sessions.length === 1 ? "session" : "sessions"} />
         <Figure value={relativeDay(stats.sessions.at(-1)!.date)} label="last trained" />
-        <Figure value={amount(stats.totalVolume / stats.sessions.length)} label={`average ${word} a session`} />
-        <Figure value={amount(stats.totalVolume)} label={`total ${word}`} />
+        <Figure value={amount(stats.total / stats.sessions.length)} label={`average ${word} a session`} />
+        <Figure value={amount(stats.total)} label={`total ${word}`} />
       </dl>
       <p className="text-dust">
-        Most work went into <strong className="text-chalk">{stats.topExercise}</strong>.
+        Most {cardio ? "time" : "sets"} went into <strong className="text-chalk">{stats.topExercise}</strong>.
         {stats.trend !== null && (
           <>
-            {" "}{cardio ? "Time" : "Volume"} since the session before: <Trend value={stats.trend} />
+            {" "}{cardio ? "Time" : "Sets"} since the session before: <Trend value={stats.trend} />
           </>
         )}
       </p>
@@ -166,13 +172,13 @@ const Group = ({ stats, ...context }: { stats: GroupStats } & Context) => {
           title={`${stats.name} ${word} by session`}
           color={groupColor(stats.name)}
           format={amount}
-          points={stats.sessions.map((s) => ({ date: s.date, value: s.volume }))}
+          points={stats.sessions.map((s) => ({ date: s.date, value: s.amount }))}
         />
       )}
     </div>
     <ul>
       {stats.exercises.map((ex) => (
-        <Exercise key={ex.name} stats={ex} color={groupColor(stats.name)} {...context} />
+        <Exercise key={`${ex.name} ${ex.unitless}`} stats={ex} color={groupColor(stats.name)} {...context} />
       ))}
     </ul>
   </div>

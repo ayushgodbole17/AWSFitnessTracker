@@ -1,7 +1,7 @@
 export const MUSCLE_GROUPS = ["Chest", "Back", "Legs", "Shoulders", "Arms", "Abs", "Cardio"] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
-export const WEIGHT_TYPES = ["kg", "machine"] as const;
+export const WEIGHT_TYPES = ["kg", "lb", "machine"] as const;
 
 export const EXERCISES_BY_GROUP: Record<MuscleGroup, string[]> = {
   Chest: [

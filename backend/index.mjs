@@ -75,7 +75,7 @@ const parseWorkout = (body) => {
     exercises: exercises.map((ex) => {
       const weight = Math.abs(number(ex?.weight, "Weight"));
       const isAssistance = ex.isAssistance === true;
-      if (!["kg", "machine"].includes(ex.weightType)) bad('weightType must be "kg" or "machine".');
+      if (!["kg", "lb", "machine"].includes(ex.weightType)) bad('weightType must be "kg", "lb" or "machine".');
       return {
         muscleGroup: shortText(ex.muscleGroup, "Muscle group"),
         exercise: shortText(ex.exercise, "Exercise"),
@@ -176,6 +176,17 @@ const removeWeight = async (email, event) => {
   return { date };
 };
 
+// --- height ----------------------------------------------------------------------
+
+const getProfile = async (email) => ({ heightCm: (await listItems(`profile:${email}`))[0]?.heightCm ?? null });
+
+const saveProfile = async (email, event) => {
+  const heightCm = number(parseBody(event).heightCm, "Height");
+  if (heightCm < 100 || heightCm > 250) bad("Height must be between 100 and 250 cm.");
+  await db.send(new PutCommand({ TableName: TABLE, Item: { userID: `profile:${email}`, workoutID: "profile", heightCm } }));
+  return { heightCm };
+};
+
 // --- group leaderboard -----------------------------------------------------------
 // One group per person. "group:<code>" holds one row per member, and
 // "member:<email>" remembers which group someone is in.
@@ -204,8 +215,10 @@ const weekScore = (workouts, since) => {
     if (recent) days.add(w.workoutDate.slice(0, 10));
     for (const ex of Array.isArray(w.exercises) ? w.exercises : []) {
       if (!ex || ex.muscleGroup === "Cardio") continue;
-      const lift = [Number(ex.weight) || 0, Number(ex.seconds || ex.reps) || 0];
-      const key = `${ex.exercise}|${ex.weightType}`;
+      const weight = (Number(ex.weight) || 0) * (ex.weightType === "lb" ? 0.45359237 : 1);
+      const lift = [weight, Number(ex.seconds || ex.reps) || 0];
+      // "machine" is a bare number, so it only competes with itself.
+      const key = `${ex.exercise}|${ex.weightType === "machine" && weight !== 0}`;
       const best = recent ? during : before;
       if (!best.has(key) || beats(lift, best.get(key))) best.set(key, lift);
     }
@@ -297,7 +310,7 @@ const analyzeHistory = async (userID) => {
       const lifts = w.exercises.map((ex) => {
         if (ex.seconds)
           return `${ex.exercise} ${ex.sets}x ${ex.seconds} seconds${ex.distanceKm ? `, ${ex.distanceKm} km` : ""}${ex.weight ? ` @ ${ex.weight}` : ""}`;
-        const unit = ex.weightType === "machine" ? " machine" : "";
+        const unit = ex.weightType === "kg" ? "" : ` ${ex.weightType}`;
         return `${ex.exercise} ${ex.sets}x${ex.reps} @ ${Math.abs(ex.weight)}${unit}${ex.weight < 0 ? " assisted" : ""}`;
       });
       return `${w.workoutDate} ${w.workoutName}: ${lifts.join("; ")}`;
@@ -333,6 +346,8 @@ const ROUTES = {
   "GET /bodyWeight": listWeights,
   "POST /bodyWeight": saveWeight,
   "DELETE /bodyWeight": removeWeight,
+  "GET /profile": getProfile,
+  "POST /profile": saveProfile,
   "GET /group": getGroup,
   "POST /group": joinGroup,
   "DELETE /group": leaveGroup,

@@ -58,7 +58,7 @@ const trim = (n: number) => String(Math.round(n * 100) / 100);
 
 export const formatWeight = (signed: number, type = "kg") => {
   if (signed === 0) return "Bodyweight";
-  return `${trim(Math.abs(signed))} ${type}${signed < 0 ? " assisted" : ""}`;
+  return `${trim(Math.abs(signed))}${type === "machine" ? "" : ` ${type}`}${signed < 0 ? " assisted" : ""}`;
 };
 
 export const formatSeconds = (seconds: number) =>
