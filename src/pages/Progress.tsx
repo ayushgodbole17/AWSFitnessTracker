@@ -1,8 +1,10 @@
 import { ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BodyWeight } from "../components/BodyWeight";
+import { Goals } from "../components/Goals";
 import { Insights } from "../components/Insights";
 import { LineChart } from "../components/LineChart";
+import { Recap } from "../components/Recap";
 import { Button, Choice, GroupDot, Trend } from "../components/ui";
 import { WorkoutsGate } from "../components/WorkoutsGate";
 import { BODYWEIGHT, MUSCLE_GROUPS } from "../data/exercises";
@@ -195,6 +197,8 @@ const Overview = ({ workouts }: { workouts: Workout[] }) => {
         <Figure value={top.last7Days} label="in the last 7 days" />
         {top.avgSeconds && <Figure value={formatDuration(top.avgSeconds)} label="average workout" />}
       </dl>
+      <Recap workouts={workouts} />
+      <Goals workouts={workouts} />
       <Insights workouts={workouts} />
       <BodyWeight />
     </>

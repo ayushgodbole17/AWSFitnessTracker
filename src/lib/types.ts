@@ -10,6 +10,7 @@ export interface Exercise {
   /** Per set. Holds and cardio only. */
   seconds?: number;
   distanceKm?: number;
+  note?: string;
 }
 
 export interface Workout {

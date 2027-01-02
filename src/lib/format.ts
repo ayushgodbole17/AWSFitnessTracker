@@ -68,7 +68,7 @@ export const formatKm = (km: number) => `${trim(km)} km`;
 
 /** "3 × 8, 60 kg", "3 × 45 s, Bodyweight" or "25 min, 4.2 km". */
 export const describe = (ex: Exercise) => {
-  const kind = kindOf(ex.exercise, ex.muscleGroup);
+  const kind = kindOf(ex.exercise, ex.muscleGroup, !!ex.seconds);
   if (kind === "cardio") return [formatSeconds(ex.seconds ?? 0), ...(ex.distanceKm ? [formatKm(ex.distanceKm)] : [])].join(", ");
   const work = kind === "hold" && ex.seconds ? formatSeconds(ex.seconds) : ex.reps;
   return `${ex.sets} × ${work}, ${formatWeight(ex.weight, ex.weightType)}`;

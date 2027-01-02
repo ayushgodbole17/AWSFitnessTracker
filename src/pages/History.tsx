@@ -1,11 +1,12 @@
-import { ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Barbell, toPlates } from "../components/Barbell";
 import { Calendar } from "../components/Calendar";
 import { Button, Dialog, GroupDot } from "../components/ui";
 import { WorkoutsGate } from "../components/WorkoutsGate";
-import { describe, formatDay, formatDuration, formatMonth, formatTime, plural, relativeDay } from "../lib/format";
+import { describe, formatDay, formatDuration, formatMonth, formatTime, plural, relativeDay, todayISO } from "../lib/format";
+import { saveFile, toCsv } from "../lib/files";
 import type { Workout } from "../lib/types";
 import { useDeleteWorkout } from "../lib/useWorkouts";
 
@@ -46,7 +47,10 @@ const Row = ({ workout, onDelete }: { workout: Workout; onDelete: () => void }) 
             {workout.exercises.map((ex, i) => (
               <li key={i} className="flex items-baseline gap-2.5">
                 <span className="self-center"><GroupDot group={ex.muscleGroup} /></span>
-                <span className="flex-1">{ex.exercise}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  {ex.exercise}
+                  {ex.note && <span className="block text-sm text-dust">Note: {ex.note}</span>}
+                </span>
                 <span className="text-right text-sm text-dust">
                   {describe(ex)}
                 </span>
@@ -84,6 +88,13 @@ const List = ({ workouts }: { workouts: Workout[] }) => {
   return (
     <>
       <Calendar workouts={workouts} />
+      <Button
+        variant="ghost"
+        className="-mt-4 -ml-4"
+        onClick={() => saveFile(new File([toCsv(workouts)], `g-fitness-${todayISO()}.csv`, { type: "text/csv" }))}
+      >
+        <Download size={17} /> Download all workouts as a spreadsheet
+      </Button>
       {months.map(([month, items]) => (
         <section key={month} className="mt-8 first:mt-0 md:grid md:grid-cols-[12rem_1fr] md:gap-8">
           <h2 className="py-3 text-xl font-bold">{month}</h2>

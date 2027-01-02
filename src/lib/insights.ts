@@ -83,8 +83,51 @@ export const recordsAndStuck = (workouts: Workout[]) => {
     if (since >= STUCK_SESSIONS && idleDays <= STILL_DOING_DAYS) stuck.push({ best, sessions: since });
   }
   return {
-    records: records.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5),
+    records: records.sort((a, b) => b.date.localeCompare(a.date)),
     stuck: stuck.sort((a, b) => b.sessions - a.sessions).slice(0, 3),
+  };
+};
+
+export interface WeekRecap {
+  monday: string;
+  days: number;
+  sets: number;
+  cardioMinutes: number;
+  /** One per exercise, and a first-ever session isn't a record. The group leaderboard counts them the same way. */
+  records: Exercise[];
+  groups: { group: string; sets: number }[];
+}
+
+export const recapOf = (workouts: Workout[], monday: string): WeekRecap => {
+  const end = shiftWeek(monday, 1);
+  const days = new Set<string>();
+  const sets = new Map<string, number>();
+  const before = new Map<string, Exercise>();
+  const during = new Map<string, Exercise>();
+  let cardioSeconds = 0;
+  for (const w of workouts) {
+    if (!w.workoutDate || w.workoutDate >= end) continue;
+    const inWeek = w.workoutDate >= monday;
+    if (inWeek) days.add(w.workoutDate);
+    for (const ex of w.exercises) {
+      if (kindOf(ex.exercise, ex.muscleGroup) === "cardio") {
+        if (inWeek) cardioSeconds += ex.seconds ?? 0;
+        continue;
+      }
+      if (inWeek) sets.set(ex.muscleGroup, (sets.get(ex.muscleGroup) ?? 0) + ex.sets);
+      const bests = inWeek ? during : before;
+      const key = `${ex.exercise}|${isUnitless(ex)}`;
+      const best = bests.get(key);
+      if (!best || beats(ex, best)) bests.set(key, ex);
+    }
+  }
+  return {
+    monday,
+    days: days.size,
+    sets: [...sets.values()].reduce((a, b) => a + b, 0),
+    cardioMinutes: Math.round(cardioSeconds / 60),
+    records: [...during].flatMap(([key, ex]) => (before.has(key) && beats(ex, before.get(key)!) ? [ex] : [])),
+    groups: [...sets].map(([group, n]) => ({ group, sets: n })).sort((a, b) => b.sets - a.sets),
   };
 };
 

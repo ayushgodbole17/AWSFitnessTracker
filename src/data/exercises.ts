@@ -298,5 +298,6 @@ export const BODYWEIGHT: Record<string, number> = {
 
 export type Kind = "lift" | "hold" | "cardio";
 
-export const kindOf = (exercise: string, group: string): Kind =>
-  group === "Cardio" ? "cardio" : HOLDS.has(exercise) ? "hold" : "lift";
+/** `timed` is for people's own exercises, which aren't in the list of holds above. */
+export const kindOf = (exercise: string, group: string, timed = false): Kind =>
+  group === "Cardio" ? "cardio" : timed || HOLDS.has(exercise) ? "hold" : "lift";

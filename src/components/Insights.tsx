@@ -54,7 +54,7 @@ export const Insights = ({ workouts }: { workouts: Workout[] }) => {
           <h2 className="text-xl font-bold">Recent records</h2>
           {records.length ? (
             <ul className="mt-2">
-              {records.map(({ date, lift }) => (
+              {records.slice(0, 5).map(({ date, lift }) => (
                 <li key={`${date}${lift.exercise}${lift.weightType}`} className="flex items-center gap-3 border-b border-raised py-2.5">
                   <GroupDot group={lift.muscleGroup} />
                   <span className="min-w-0 flex-1">

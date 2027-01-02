@@ -87,6 +87,7 @@ const parseWorkout = (body) => {
         // Only on holds and cardio.
         seconds: ex.seconds ? Math.round(Math.abs(number(ex.seconds, "Time"))) : undefined,
         distanceKm: ex.distanceKm ? Math.abs(number(ex.distanceKm, "Distance")) : undefined,
+        note: typeof ex.note === "string" ? ex.note.trim().slice(0, 200) || undefined : undefined,
       };
     }),
   };
@@ -104,6 +105,7 @@ const listItems = async (userID) => {
         KeyConditionExpression: "userID = :u",
         ExpressionAttributeValues: { ":u": userID },
         ExclusiveStartKey,
+        ConsistentRead: true, // some routes answer with what they just wrote
       }),
     );
     items.push(...page.Items);
@@ -187,6 +189,42 @@ const saveProfile = async (email, event) => {
   return { heightCm };
 };
 
+// --- goals -------------------------------------------------------------------------
+// Progress towards a goal is worked out in the app from the workouts themselves.
+
+const MAX_GOALS = 20;
+
+const listGoals = async (email) =>
+  (await listItems(`goal:${email}`)).map(({ userID, workoutID, ...goal }) => ({ id: workoutID, ...goal }));
+
+const saveGoal = async (email, event) => {
+  const body = parseBody(event);
+  if (!UUID.test(body.id)) bad("The goal has no ID.");
+  if (!["kg", "lb", "machine"].includes(body.weightType)) bad('weightType must be "kg", "lb" or "machine".');
+  const target = body.seconds ? "seconds" : "reps";
+  const amount = Math.round(number(body[target], target === "seconds" ? "Time" : "Reps"));
+  const weight = number(body.weight, "Weight");
+  if (amount < 1 || weight < 0) bad("A goal needs at least 1 rep or second, and a weight of 0 or more.");
+  const goal = {
+    muscleGroup: shortText(body.muscleGroup, "Muscle group"),
+    exercise: shortText(body.exercise, "Exercise"),
+    weight,
+    weightType: body.weightType,
+    [target]: amount,
+  };
+  const existing = await listItems(`goal:${email}`);
+  if (existing.length >= MAX_GOALS && !existing.some((g) => g.workoutID === body.id))
+    bad(`You can have up to ${MAX_GOALS} goals. Remove one first.`);
+  await db.send(new PutCommand({ TableName: TABLE, Item: { userID: `goal:${email}`, workoutID: body.id, ...goal } }));
+  return { id: body.id, ...goal };
+};
+
+const removeGoal = async (email, event) => {
+  const id = shortText(event.queryStringParameters?.id, "id");
+  await db.send(new DeleteCommand({ TableName: TABLE, Key: { userID: `goal:${email}`, workoutID: id } }));
+  return { id };
+};
+
 // --- group leaderboard -----------------------------------------------------------
 // One group per person. "group:<code>" holds one row per member, and
 // "member:<email>" remembers which group someone is in.
@@ -197,39 +235,63 @@ const RECORD_POINTS = 5;
 const MAX_RECORDS = 10;
 const CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I/L
 
-/** Monday of the current week in India, as YYYY-MM-DD. */
-const weekStart = () => {
-  const now = new Date(Date.now() + 5.5 * 3_600_000);
-  now.setUTCDate(now.getUTCDate() - ((now.getUTCDay() + 6) % 7));
-  return now.toISOString().slice(0, 10);
+/** Monday of that day's week, as YYYY-MM-DD. */
+const mondayOf = (date) => {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
 };
 
-/** A record is more weight than ever before, or more reps (or time) at the best weight. */
-const weekScore = (workouts, since) => {
-  const days = new Set();
-  const before = new Map();
-  const during = new Map();
+/** Monday of the current week in India. */
+const weekStart = () => mondayOf(Date.now() + 5.5 * 3_600_000);
+
+/**
+ * Every week's score, by its Monday. A record is more weight than in any week
+ * before, or more reps (or time) at the best weight.
+ */
+const scoreWeeks = (workouts) => {
+  const weeks = new Map();
   for (const w of workouts) {
-    if (typeof w.workoutDate !== "string") continue;
-    const recent = w.workoutDate >= since;
-    if (recent) days.add(w.workoutDate.slice(0, 10));
+    if (!/^\d{4}-\d{2}-\d{2}/.test(w.workoutDate) || Number.isNaN(Date.parse(w.workoutDate.slice(0, 10)))) continue;
+    const date = w.workoutDate.slice(0, 10);
+    const monday = mondayOf(date);
+    let week = weeks.get(monday);
+    if (!week) weeks.set(monday, (week = { days: new Set(), best: new Map() }));
+    week.days.add(date);
     for (const ex of Array.isArray(w.exercises) ? w.exercises : []) {
       if (!ex || ex.muscleGroup === "Cardio") continue;
       const weight = (Number(ex.weight) || 0) * (ex.weightType === "lb" ? 0.45359237 : 1);
       const lift = [weight, Number(ex.seconds || ex.reps) || 0];
       // "machine" is a bare number, so it only competes with itself.
       const key = `${ex.exercise}|${ex.weightType === "machine" && weight !== 0}`;
-      const best = recent ? during : before;
-      if (!best.has(key) || beats(lift, best.get(key))) best.set(key, lift);
+      if (!week.best.has(key) || beats(lift, week.best.get(key))) week.best.set(key, lift);
     }
   }
-  // The first time someone does an exercise isn't a record.
-  const records = [...during].filter(([key, lift]) => before.has(key) && beats(lift, before.get(key))).length;
-  return {
-    days: days.size,
-    records,
-    points: days.size * DAY_POINTS + Math.min(records, MAX_RECORDS) * RECORD_POINTS,
-  };
+  const scores = new Map();
+  const before = new Map();
+  for (const [monday, { days, best }] of [...weeks].sort(([a], [b]) => a.localeCompare(b))) {
+    let records = 0;
+    for (const [key, lift] of best) {
+      // The first time someone does an exercise isn't a record.
+      if (before.has(key) && !beats(lift, before.get(key))) continue;
+      if (before.has(key)) records++;
+      before.set(key, lift);
+    }
+    scores.set(monday, {
+      days: days.size,
+      records,
+      points: days.size * DAY_POINTS + Math.min(records, MAX_RECORDS) * RECORD_POINTS,
+    });
+  }
+  return scores;
+};
+
+/** The top scorers of a finished week. A week only counts with two or more people in the group. */
+const winnersOf = (week, members) => {
+  const playing = members.filter((m) => m.joinedWeek <= week);
+  const points = Math.max(0, ...playing.map((m) => m.scores.get(week)?.points ?? 0));
+  if (playing.length < 2 || !points) return { points: 0, winners: [] };
+  return { points, winners: playing.filter((m) => m.scores.get(week)?.points === points) };
 };
 
 const beats = (a, b) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
@@ -239,17 +301,55 @@ const membership = async (email) => (await listItems(`member:${email}`))[0];
 const getGroup = async (email) => {
   const mine = await membership(email);
   if (!mine) return { group: null };
-  const since = weekStart();
+  const thisWeek = weekStart();
+  const lastWeek = mondayOf(Date.parse(thisWeek) - 7 * 86_400_000);
+  const [challenge, rows] = await Promise.all([listItems(`challenge:${mine.code}`), listItems(`group:${mine.code}`)]);
   const members = await Promise.all(
-    (await listItems(`group:${mine.code}`)).map(async (m) => ({
+    rows.map(async (m) => ({
       nickname: m.nickname,
       you: m.workoutID === email,
-      ...weekScore(await listItems(m.workoutID), since),
+      joinedWeek: m.joinedWeek ?? "", // not stored for the earliest members
+      scores: scoreWeeks(await listItems(m.workoutID)),
+      wins: 0,
     })),
   );
-  // Emails stay on the server; the group only ever sees nicknames and scores.
-  members.sort((a, b) => b.points - a.points || a.nickname.localeCompare(b.nickname));
-  return { group: { code: mine.code, name: mine.name, weekStart: since, members } };
+  for (const week of new Set(members.flatMap((m) => [...m.scores.keys()])))
+    if (week < thisWeek) for (const winner of winnersOf(week, members).winners) winner.wins++;
+
+  const last = winnersOf(lastWeek, members);
+  return {
+    group: {
+      code: mine.code,
+      name: mine.name,
+      weekStart: thisWeek,
+      challengeDays: challenge[0]?.days ?? null,
+      lastWeek: last.winners.length ? { points: last.points, winners: last.winners.map((m) => m.nickname) } : null,
+      // Emails stay on the server; the group only ever sees nicknames and scores.
+      members: members
+        .map(({ nickname, you, wins, scores }) => ({
+          nickname,
+          you,
+          wins,
+          ...(scores.get(thisWeek) ?? { days: 0, records: 0, points: 0 }),
+        }))
+        .sort((a, b) => b.points - a.points || a.nickname.localeCompare(b.nickname)),
+    },
+  };
+};
+
+/** One target for the whole group: train this many days a week. Anyone in it can change it; 0 removes it. */
+const setChallenge = async (email, event) => {
+  const mine = await membership(email);
+  if (!mine) bad("Join a group first.");
+  const days = number(parseBody(event).days, "Days");
+  if (!Number.isInteger(days) || days < 0 || days > 7) bad("Pick 1 to 7 days.");
+  const Key = { userID: `challenge:${mine.code}`, workoutID: "challenge" };
+  await db.send(
+    days
+      ? new PutCommand({ TableName: TABLE, Item: { ...Key, days } })
+      : new DeleteCommand({ TableName: TABLE, Key }),
+  );
+  return getGroup(email);
 };
 
 const joinGroup = async (email, event) => {
@@ -274,7 +374,7 @@ const joinGroup = async (email, event) => {
   await db.send(
     new TransactWriteCommand({
       TransactItems: [
-        { Put: { TableName: TABLE, Item: { userID: `group:${code}`, workoutID: email, name, nickname } } },
+        { Put: { TableName: TABLE, Item: { userID: `group:${code}`, workoutID: email, name, nickname, joinedWeek: weekStart() } } },
         { Put: { TableName: TABLE, Item: { userID: `member:${email}`, workoutID: "group", code, name } } },
       ],
     }),
@@ -284,15 +384,19 @@ const joinGroup = async (email, event) => {
 
 const leaveGroup = async (email) => {
   const mine = await membership(email);
-  if (mine)
+  if (mine) {
+    const drop = (userID, workoutID) => ({ Delete: { TableName: TABLE, Key: { userID, workoutID } } });
+    const others = (await listItems(`group:${mine.code}`)).some((m) => m.workoutID !== email);
     await db.send(
       new TransactWriteCommand({
         TransactItems: [
-          { Delete: { TableName: TABLE, Key: { userID: `group:${mine.code}`, workoutID: email } } },
-          { Delete: { TableName: TABLE, Key: { userID: `member:${email}`, workoutID: "group" } } },
+          drop(`group:${mine.code}`, email),
+          drop(`member:${email}`, "group"),
+          ...(others ? [] : [drop(`challenge:${mine.code}`, "challenge")]),
         ],
       }),
     );
+  }
   return { group: null };
 };
 
@@ -351,6 +455,10 @@ const ROUTES = {
   "GET /group": getGroup,
   "POST /group": joinGroup,
   "DELETE /group": leaveGroup,
+  "POST /challenge": setChallenge,
+  "GET /goals": listGoals,
+  "POST /goals": saveGoal,
+  "DELETE /goals": removeGoal,
 };
 
 // --- entry -----------------------------------------------------------------

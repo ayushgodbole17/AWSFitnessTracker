@@ -2,7 +2,7 @@ import { ChartLine, Dumbbell, History, LogOut, Trophy } from "lucide-react";
 import { useEffect } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { signOut } from "../lib/auth";
-import { stopRest, useNow, useRest } from "../lib/clock";
+import { stopRest, useNow, useRest, useRestAlert } from "../lib/clock";
 import { formatClock } from "../lib/format";
 import { FirstTimeDetails } from "./BodyDetails";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -17,9 +17,10 @@ const TABS = [
 
 const RestBar = () => {
   const { endsAt, duration } = useRest();
+  useRestAlert(endsAt);
   const now = useNow(250, endsAt > 0);
-  const left = Math.ceil((endsAt - now) / 1000);
-  if (left <= 0) return null;
+  const left = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  if (!endsAt) return null;
   return (
     <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 bg-raised md:bottom-0">
       <div
@@ -27,12 +28,16 @@ const RestBar = () => {
         style={{ transform: `scaleX(${Math.min(1, left / duration)})` }}
       />
       <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-1.5">
-        <span role="timer" className="flex items-baseline gap-3">
-          <span className="text-dust">Rest</span>
-          <span className="plate-type text-2xl tabular-nums">{formatClock(Math.min(left, duration))}</span>
-        </span>
+        {left ? (
+          <span role="timer" className="flex items-baseline gap-3">
+            <span className="text-dust">Rest</span>
+            <span className="plate-type text-2xl tabular-nums">{formatClock(Math.min(left, duration))}</span>
+          </span>
+        ) : (
+          <span role="status" className="plate-type text-2xl">Rest is over</span>
+        )}
         <Button variant="ghost" onClick={stopRest}>
-          Skip rest
+          {left ? "Skip rest" : "OK"}
         </Button>
       </div>
     </div>

@@ -78,6 +78,7 @@ const normalizeExercise = (raw: any): Exercise => {
     isAssistance: weight < 0 || raw?.isAssistance === true,
     ...(seconds > 0 ? { seconds } : {}),
     ...(distanceKm > 0 ? { distanceKm } : {}),
+    ...(text(raw?.note) ? { note: text(raw.note) } : {}),
   };
 };
 
@@ -144,12 +145,39 @@ export const getProfile = async (): Promise<Profile> => ({ heightCm: num((await 
 
 export const saveProfile = (profile: { heightCm: number }) => request("/profile", { method: "POST", body: profile });
 
+// --- goals ---------------------------------------------------------------------
+
+export interface Goal {
+  id: string;
+  muscleGroup: string;
+  exercise: string;
+  /** 0 means body weight alone. */
+  weight: number;
+  weightType: string;
+  reps?: number;
+  seconds?: number;
+}
+
+export const getGoals = async (): Promise<Goal[]> => {
+  const data = await request("/goals");
+  if (!Array.isArray(data)) throw new ApiError(502, "The server sent back something unexpected.");
+  return data;
+};
+
+export const saveGoal = (goal: Goal) => request("/goals", { method: "POST", body: goal });
+
+export const deleteGoal = (id: string) => request("/goals", { method: "DELETE", query: { id } });
+
 // --- group leaderboard ---------------------------------------------------------
 
 export interface Group {
   code: string;
   name: string;
-  members: { nickname: string; you: boolean; days: number; records: number; points: number }[];
+  /** Days a week everyone is aiming for. */
+  challengeDays: number | null;
+  /** More than one name means a tie. */
+  lastWeek: { winners: string[]; points: number } | null;
+  members: { nickname: string; you: boolean; days: number; records: number; points: number; wins: number }[];
 }
 
 export const getGroup = async (): Promise<Group | null> => (await request("/group"))?.group ?? null;
@@ -157,5 +185,9 @@ export const getGroup = async (): Promise<Group | null> => (await request("/grou
 /** With a code it joins that group; without one it starts a new group. */
 export const joinGroup = async (body: { nickname: string; code?: string; name?: string }): Promise<Group> =>
   (await request("/group", { method: "POST", body })).group;
+
+/** 0 removes the challenge. */
+export const setChallenge = async (days: number): Promise<Group> =>
+  (await request("/challenge", { method: "POST", body: { days } })).group;
 
 export const leaveGroup = () => request("/group", { method: "DELETE" });

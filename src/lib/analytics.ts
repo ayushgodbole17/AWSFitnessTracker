@@ -93,7 +93,7 @@ export const analyze = (workouts: Workout[], weights: { date: string; kg: number
     for (const ex of workout.exercises) {
       let group = groups.get(ex.muscleGroup);
       if (!group) groups.set(ex.muscleGroup, (group = { sessions: [], exercises: new Map() }));
-      const kind = kindOf(ex.exercise, ex.muscleGroup);
+      const kind = kindOf(ex.exercise, ex.muscleGroup, !!ex.seconds);
       const share = BODYWEIGHT[ex.exercise];
       const unitless = isUnitless(ex);
       const weight = toKg(ex.weight, ex.weightType);
@@ -134,7 +134,7 @@ export const analyze = (workouts: Workout[], weights: { date: string; kg: number
   const result = new Map<string, GroupStats>();
   for (const [name, group] of groups) {
     const exercises = [...group.exercises.values()].map(({ name: exercise, unitless, weightType, sessions, oneRepMax }) => {
-      const kind = kindOf(exercise, name);
+      const kind = kindOf(exercise, name, sessions.some((s) => s.seconds > 0));
       const score = (s: Session) => (kind === "lift" ? s.maxWeight : s.seconds);
       return {
         name: exercise,

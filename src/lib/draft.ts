@@ -20,6 +20,9 @@ export interface DraftExercise {
   /** Seconds for holds, minutes for cardio. */
   time: string;
   distance: string;
+  /** One of their own exercises, counted in seconds. */
+  timed: boolean;
+  note: string;
 }
 
 export interface Draft {
@@ -43,10 +46,12 @@ export const EMPTY_EXERCISE: DraftExercise = {
   unweighted: false,
   time: "",
   distance: "",
+  timed: false,
+  note: "",
 };
 
 // randomUUID only exists on https pages; the site is still reachable over http.
-const newID = () =>
+export const newID = () =>
   crypto.randomUUID?.() ??
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
     (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0]! & (15 >> (Number(c) / 4)))).toString(16),
@@ -64,6 +69,8 @@ export const emptyDraft = (): Draft => ({
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
+export const isTimed = (ex: Exercise) => kindOf(ex.exercise, ex.muscleGroup, !!ex.seconds) === "hold";
+
 export const toDraftExercise = (ex: Exercise): DraftExercise => ({
   muscleGroup: ex.muscleGroup,
   exercise: ex.exercise,
@@ -75,10 +82,12 @@ export const toDraftExercise = (ex: Exercise): DraftExercise => ({
   unweighted: ex.weight === 0 && ex.exercise in BODYWEIGHT,
   time: ex.seconds ? String(ex.muscleGroup === "Cardio" ? round(ex.seconds / 60) : ex.seconds) : "",
   distance: ex.distanceKm ? String(ex.distanceKm) : "",
+  timed: isTimed(ex),
+  note: ex.note ?? "",
 });
 
 export const toExercise = (d: DraftExercise): Exercise => {
-  const kind = kindOf(d.exercise, d.muscleGroup);
+  const kind = kindOf(d.exercise, d.muscleGroup, d.timed);
   const weight = d.unweighted || kind === "cardio" ? 0 : Math.abs(Number(d.weight));
   const isAssistance = kind === "lift" && !d.unweighted && d.isAssistance;
   const time = Number(d.time) || 0;
@@ -92,6 +101,7 @@ export const toExercise = (d: DraftExercise): Exercise => {
     isAssistance,
     ...(kind === "lift" ? {} : { seconds: Math.round(kind === "cardio" ? time * 60 : time) }),
     ...(kind === "cardio" && Number(d.distance) > 0 ? { distanceKm: Number(d.distance) } : {}),
+    ...(d.note.trim() ? { note: d.note.trim() } : {}),
   };
 };
 
@@ -115,6 +125,8 @@ const cleanExercise = (raw: any): DraftExercise => ({
   unweighted: raw?.unweighted === true,
   time: String(raw?.time ?? ""),
   distance: String(raw?.distance ?? ""),
+  timed: raw?.timed === true,
+  note: String(raw?.note ?? ""),
 });
 
 const load = (key: string): Draft | null => {

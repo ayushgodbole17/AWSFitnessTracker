@@ -1,10 +1,10 @@
 import { useIsMutating } from "@tanstack/react-query";
-import { ChevronDown, Minus, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Minus, NotebookPen, Pencil, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { Barbell, toPlates } from "../components/Barbell";
-import { ExercisePicker } from "../components/ExercisePicker";
+import { ExercisePicker, pickerHistory } from "../components/ExercisePicker";
 import { Button, Choice, Field, GroupDot, Message } from "../components/ui";
 import { BODYWEIGHT, kindOf } from "../data/exercises";
 import { useEmail } from "../lib/auth";
@@ -92,20 +92,24 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
   const [draft, update] = useDraft(key, () => (editing ? fromWorkout(editing) : newDraft()));
   const [picking, setPicking] = useState(false);
   const [oneSet, setOneSet] = useState(false);
+  const [noting, setNoting] = useState(false);
 
   const { exercises, currentExercise: current, editIndex } = draft;
   const setCurrent = (patch: Partial<DraftExercise>) =>
     update((d) => ({ currentExercise: { ...d.currentExercise, ...patch } }));
 
-  const kind = kindOf(current.exercise, current.muscleGroup);
+  const history = useMemo(() => [...pickerHistory(workouts), exercises], [workouts, exercises]);
+  const kind = kindOf(current.exercise, current.muscleGroup, current.timed);
   const usesBodyweight = current.exercise in BODYWEIGHT;
   const load: Load = current.unweighted ? "bodyweight" : current.isAssistance ? "assisted" : "weighted";
 
-  const lastEntry = (exercise: string) =>
+  const entriesOf = (exercise: string) =>
     workouts
       .filter((w) => w.workoutID !== editing?.workoutID)
-      .flatMap((w) => w.exercises.filter((ex) => ex.exercise === exercise).map((ex) => ({ ex, w })))[0];
-  const previous = current.exercise ? lastEntry(current.exercise) : undefined;
+      .flatMap((w) => w.exercises.filter((ex) => ex.exercise === exercise).map((ex) => ({ ex, w })));
+  const entries = current.exercise ? entriesOf(current.exercise) : [];
+  const previous = entries[0];
+  const lastNote = entries.find(({ ex }) => ex.note);
 
   const addExercise = () => {
     if (!current.exercise) return void toast.error("Choose an exercise first.");
@@ -128,9 +132,10 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
       startedAt: d.startedAt ?? (editing ? null : Date.now()),
       currentExercise:
         oneSet && d.editIndex === null
-          ? { ...d.currentExercise, sets: "1", reps: "", weight: "", time: "", distance: "" }
+          ? { ...d.currentExercise, sets: "1", reps: "", weight: "", time: "", distance: "", note: "" }
           : { ...EMPTY_EXERCISE, muscleGroup: d.currentExercise.muscleGroup },
     }));
+    setNoting(false);
     if (editIndex === null && !editing) startRest();
   };
 
@@ -150,7 +155,8 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
   const repeat = (w: Workout) =>
     update({
       workoutName: w.workoutName,
-      exercises: w.exercises.map(toDraftExercise),
+      // Old notes stay with the old workout; they show up under "Last time".
+      exercises: w.exercises.map((ex) => ({ ...toDraftExercise(ex), note: "" })),
       startedAt: Date.now(),
     });
 
@@ -218,6 +224,11 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
                 <strong className="text-chalk">
                   {describe(previous.ex)}
                 </strong>
+              </p>
+            )}
+            {lastNote && (
+              <p className="mt-1 text-sm break-words text-dust">
+                Note from {formatDay(lastNote.w.workoutDate)}: <strong className="text-chalk">{lastNote.ex.note}</strong>
               </p>
             )}
           </div>
@@ -308,6 +319,25 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
           </div>
           )}
 
+          {noting || current.note ? (
+            <Field label="Note for next time">
+              <input
+                className="field"
+                placeholder="Seat on hole 4"
+                maxLength={200}
+                autoFocus={noting}
+                value={current.note}
+                onChange={(e) => setCurrent({ note: e.target.value })}
+              />
+            </Field>
+          ) : (
+            current.exercise && (
+              <Button variant="ghost" className="-ml-4" onClick={() => setNoting(true)}>
+                <NotebookPen size={17} /> Add a note
+              </Button>
+            )
+          )}
+
           {editIndex === null && kind !== "cardio" && (
             <label className="flex min-h-11 cursor-pointer items-center gap-3">
               <input
@@ -328,7 +358,13 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
               {editIndex !== null ? "Update exercise" : oneSet ? "Add set" : "Add exercise"}
             </Button>
             {(editIndex !== null || current.exercise) && (
-              <Button variant="ghost" onClick={() => update({ editIndex: null, currentExercise: EMPTY_EXERCISE })}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setNoting(false);
+                  update({ editIndex: null, currentExercise: EMPTY_EXERCISE });
+                }}
+              >
                 Clear
               </Button>
             )}
@@ -370,6 +406,7 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{ex.exercise}</p>
                       <p className="text-sm text-dust">{describe(toExercise(ex))}</p>
+                      {ex.note && <p className="text-sm break-words text-dust">Note: {ex.note}</p>}
                     </div>
                     <Button
                       variant="ghost"
@@ -465,14 +502,16 @@ const WorkoutForm = ({ editing }: { editing?: Workout }) => {
       {picking && (
         <ExercisePicker
           initialGroup={current.muscleGroup}
+          history={history}
           onClose={() => setPicking(false)}
-          onPick={(muscleGroup, exercise) => {
+          onPick={({ name: exercise, group: muscleGroup, timed }) => {
             // Start from how this was done last time; a first go is plain bodyweight.
-            const last = lastEntry(exercise)?.ex;
+            const last = entriesOf(exercise)[0]?.ex;
             const bodyweight = exercise in BODYWEIGHT;
             setCurrent({
               muscleGroup,
               exercise,
+              timed,
               unweighted: bodyweight && !last?.weight,
               isAssistance: bodyweight && !!last && last.weight < 0,
               weightType: last?.weight ? last.weightType : "kg",
